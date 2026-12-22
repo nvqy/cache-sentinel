@@ -44,7 +44,7 @@ export interface SessionLike {
   snapshotEvents(): readonly TimedEvent[]
   /**
    * このセッション自身が書いたイベント列(引き継いだ prefix を除く。dsh-session の `ownEvents()`)。
-   * サブエージェントの fork の子だけが使う。無ければ `snapshotEvents()` で代用する。
+   * サブエージェントの fork の子だけが使う。無ければ子自身の応答は無いものとして `createdAt` を使う(spec §2)。
    */
   ownEvents?(): readonly TimedEvent[]
   /** 作成メタデータ(dsh-session の `session.header`)。無ければ従来どおりに判定する。 */
@@ -114,7 +114,7 @@ export type BlockSettings = Pick<Config, 'idleMinutes' | 'unlockTtlMinutes' | 'd
 function sessionViewOf(session: SessionLike): SessionView {
   if (session.header?.origin !== 'subagent' || session.header.isSeeded !== true) return {}
   return {
-    ownEvents: session.ownEvents?.() ?? session.snapshotEvents(),
+    ownEvents: session.ownEvents?.() ?? [],
     createdAt: session.header.createdAt,
   }
 }
@@ -251,7 +251,10 @@ export function createSentinel(
     },
 
     onSessionEvent(session, event) {
-      tracker.observe(session.id, event)
+      const view = sessionViewOf(session)
+      const floor =
+        view.ownEvents !== undefined && Number.isFinite(view.createdAt) ? view.createdAt : undefined
+      tracker.observe(session.id, event, floor)
     },
 
     /**

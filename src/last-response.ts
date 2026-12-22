@@ -92,13 +92,15 @@ export class LastResponseTracker {
   /**
    * `step/end` の観測をキャッシュに反映する。キャッシュ値より新しいときだけ更新し、
    * 未登録のセッションでも登録する。それ以外のイベントは無視する。
+   * `floor` はサブエージェントの fork の子の `createdAt`。採る時刻は遅い方(spec §2)。
    */
-  observe(sessionId: string, event: TimedEvent): void {
+  observe(sessionId: string, event: TimedEvent, floor?: number): void {
     if (event.type !== RESPONSE_EVENT_TYPE) return
     if (!Number.isFinite(event.time)) return
+    const time = floor === undefined ? event.time : Math.max(event.time, floor)
     const cached = this.cache.get(sessionId)
-    if (cached !== undefined && event.time <= cached) return
-    this.cache.set(sessionId, event.time)
+    if (cached !== undefined && time <= cached) return
+    this.cache.set(sessionId, time)
   }
 
   /** セッションのキャッシュを捨てる。次回の `get` は再び `load` を呼ぶ。 */
