@@ -250,8 +250,6 @@ export function createRuntime(
       config = next
       const after = current().mode
       if (archives(after) && !archives(before)) {
-        // 初回の基準時刻だけ prevArchived を空にする(archive-spec §5)。block 中の手動解除を見逃さない。
-        if (ensureBaseline(after)) prevArchived = undefined
         void runtime.tick()
       }
     },
@@ -268,11 +266,10 @@ export function createRuntime(
           state = rest
         }
         const after = current().mode
-        const firstBaseline = ensureBaseline(after)
+        ensureBaseline(after)
         await persist()
         log.info(`モードを変更しました: ${before} → ${after}(${command.kind === 'set' ? '/sentinel' : 'YAML に戻す'})`)
         if (archives(after) && !archives(before)) {
-          if (firstBaseline) prevArchived = undefined
           void runtime.tick()
         }
       }
@@ -301,7 +298,10 @@ export function createRuntime(
         if (threshold === undefined) {
           return
         }
-        if (ensureBaseline(mode)) await persist()
+        if (ensureBaseline(mode)) {
+          prevArchived = undefined
+          await persist()
+        }
         const result = await runCycle(
           cycleDeps,
           {
