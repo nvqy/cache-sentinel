@@ -106,6 +106,18 @@ test('observe は未登録のセッションでも登録し、以後 load しな
   assert.equal(calls, 0)
 })
 
+test('observe は fork 子の floor (createdAt) より古い step/end では下げない', () => {
+  const tracker = new LastResponseTracker(() => ({
+    events: [],
+    view: { ownEvents: [], createdAt: 500 },
+  }))
+  assert.equal(tracker.get('child'), 500)
+  tracker.observe('child', { type: 'step/end', time: 100 }, 500)
+  assert.equal(tracker.get('child'), 500)
+  tracker.observe('child', { type: 'step/end', time: 600 }, 500)
+  assert.equal(tracker.get('child'), 600)
+})
+
 test('observe は step/end 以外と不正な time を無視する', () => {
   let calls = 0
   const tracker = new LastResponseTracker(() => {

@@ -1337,14 +1337,26 @@ test('B13: 古い fork の子を再開して最初のステップが来たとき
   assert.equal(pass.calls(), 0)
 })
 
-test('B13: fork の子で ownEvents が無い Session は snapshotEvents で代用し、子自身の新しい応答で通す', async () => {
-  // 作成は 2 時間前だが、子自身が 1 分前に応答している。snapshotEvents には引き継いだ古い step/end も入る。
+test('B13: fork の子で ownEvents が無いとき、引き継いだ新しい step/end だけでは通さない(createdAt で失効)', async () => {
+  const session: SessionLike = {
+    id: 'child',
+    snapshotEvents: () => [{ type: 'step/end', time: NOW - 5 * MINUTE }],
+    header: { origin: 'subagent', isSeeded: true, createdAt: NOW - 120 * MINUTE },
+  }
+  const { result, pass } = await preStepOnChild(session)
+
+  assert.deepEqual(result, { kind: 'reject' })
+  assert.equal(pass.calls(), 0)
+})
+
+test('B13: fork の子で ownEvents() があれば子自身の新しい応答で通す', async () => {
   const session: SessionLike = {
     id: 'child',
     snapshotEvents: () => [
       { type: 'step/end', time: NOW - 180 * MINUTE },
       { type: 'step/end', time: NOW - MINUTE },
     ],
+    ownEvents: () => [{ type: 'step/end', time: NOW - MINUTE }],
     header: { origin: 'subagent', isSeeded: true, createdAt: NOW - 120 * MINUTE },
   }
   const { result, pass } = await preStepOnChild(session, 2)

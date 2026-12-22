@@ -116,7 +116,7 @@ function useLocaleEnv(t: test.TestContext, value: string): void {
 interface HarnessOptions {
   now?: number
   sessions?: readonly SessionInfo[]
-  archivedIds?: readonly string[]
+  archivedIds?: readonly string[] | (() => readonly string[])
   listSessions?: () => Promise<readonly SessionInfo[]>
   archive?: (id: string) => Promise<void>
   /** 表示言語。既定は 'ja'(既存テストの期待値に合わせる)。 */
@@ -150,7 +150,8 @@ function makeHarness(config: Config, state: State = stateWith(), options: Harnes
       listCalls += 1
       return options.listSessions ? await options.listSessions() : sessions
     },
-    archivedIds: () => options.archivedIds ?? [],
+    archivedIds: () =>
+      (typeof options.archivedIds === 'function' ? options.archivedIds() : options.archivedIds) ?? [],
     archive: async (id) => {
       archived.push(id)
       if (options.archive) await options.archive(id)
@@ -295,6 +296,36 @@ test('T26b (5): off モードの tick は何もしない', async () => {
 })
 
 // ---- (6) baselineAt の無い archive の初回 tick (C4) ----
+
+test('block 中の手動解除は、archive 再開後の tick で unarchivedAt に記録される (A5)', async () => {
+  const baselineAt = NOW - 1000 * MINUTE
+  const archivedSet = new Set(['manual-unarchive'])
+  const config = parseTestConfig({ mode: 'archive', idleMinutes: 60 })
+  const state = stateWith({ mode: 'archive', baselineAt })
+  const h = makeHarness(config, state, {
+    sessions: [makeSessionInfo({ id: 'manual-unarchive', createdAt: baselineAt, lastActivityAt: NOW - 30 * MINUTE })],
+    archivedIds: () => [...archivedSet],
+  })
+  const agent = makeAgent('s1')
+
+  await h.runtime.tick()
+  assert.equal(expectSuccess(await h.runtime.sentinel(agent, 'block')).includes('モード block'), true)
+  await h.runtime.tick()
+  await h.runtime.tick()
+
+  archivedSet.delete('manual-unarchive')
+
+  assert.equal(expectSuccess(await h.runtime.sentinel(agent, 'archive')).includes('モード archive'), true)
+  await h.runtime.tick()
+  await h.runtime.tick()
+
+  const savedWithGrace = h.saved.find((snapshot) => snapshot.unarchivedAt['manual-unarchive'] === NOW)
+  assert.ok(savedWithGrace, 'unarchivedAt の保存が走る')
+  assert.ok(
+    h.logs.some((line) => line.level === 'info' && line.msg.includes('手動解除を検出しました')),
+    '検出ログ',
+  )
+})
 
 test('T26b (6): baselineAt が無い archive の初回 tick は基準を保存し、以前のセッションを対象外にする (C4)', async () => {
   const h = makeHarness(parseTestConfig({ mode: 'archive', idleMinutes: 60 }), stateWith({ mode: 'archive' }), {

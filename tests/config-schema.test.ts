@@ -22,6 +22,7 @@ import type { CycleDeps } from '../src/cycle.ts'
 import { apply, createRuntime, STATUS_PATH, type HostContext } from '../src/index.ts'
 import type { Logger } from '../src/log.ts'
 import { MODES } from '../src/modes.ts'
+import type { State } from '../src/state.ts'
 import type { StatusPayload } from '../src/status.ts'
 
 const MINUTE = 60_000
@@ -314,6 +315,33 @@ test('#10: reconfigure で設定のモードを変えると実効モードが変
   assert.equal(runtime.mode(), 'archive')
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(listCalls.count, 1)
+})
+
+test('#10: reconfigure で archive を初めて有効にしたとき baselineAt を保存する', async () => {
+  const saved: State[] = []
+  const listCalls = { count: 0 }
+  const deps: CycleDeps = {
+    now: () => NOW,
+    listSessions: async () => {
+      listCalls.count += 1
+      return []
+    },
+    archivedIds: () => [],
+    archive: async () => {},
+    isActiveError: () => false,
+    log: silentLogger(),
+  }
+  const runtime = createRuntime(
+    parseConfig({ mode: 'block' }, 'ja'),
+    { version: 2, unarchivedAt: {} },
+    deps,
+    silentLogger(),
+    { now: () => NOW, save: async (state) => saved.push(state) },
+    'ja',
+  )
+  runtime.reconfigure(parseConfig({ mode: 'archive' }, 'ja'))
+  await runtime.tick()
+  assert.ok(saved.some((state) => state.baselineAt === NOW), 'baselineAt が永続化される')
 })
 
 // ---- apply の配線(loader/volatile-update) ----
